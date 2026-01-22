@@ -1,0 +1,72 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: always
+    ports:
+      - "6379"
+    command: redis-server --save 60 1 --loglevel warning --requirepass ${REDIS_PASS}
+    volumes:
+      - ./data:/data
+    networks:
+      - traefik-proxy
+
+  traefik:
+    image: traefik:v3.6
+    container_name: traefik
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--providers.redis=true"
+      - "--providers.redis.endpoints=redis:6379"
+      - "--providers.redis.rootkey=traefik"
+      - "--providers.redis.password=${REDIS_PASS}"
+      - "--certificatesresolvers=certy"
+      - "--certificatesresolvers.certy.acme.email=${CERT_EMAIL}"
+      - "--certificatesresolvers.certy.acme.storage=acme.json"
+      - "--certificatesresolvers.certy.acme.tlsChallenge=true"
+      - "--certificatesresolvers.certy.acme.httpChallenge.entryPoint=web"
+      - "--experimental.plugins.traefik-oidc-auth.modulename=github.com/sevensolutions/traefik-oidc-auth"
+      - "--experimental.plugins.traefik-oidc-auth.version=v0.17.0"
+    networks:
+      - traefik-proxy
+    depends_on:
+      - redis
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8042:8042"
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - AUTH_DOMAIN=${AUTH_DOMAIN}
+      - AUTH_CLIENT_ID=${AUTH_CLIENT_ID}
+      - AUTH_CLIENT_SECRET=${AUTH_CLIENT_SECRET}
+      - AUTH_CALLBACK_URL=${AUTH_CALLBACK_URL}
+      - REDIS_ADDRESS=${REDIS_ADDRESS:-redis:6379}
+      - REDIS_PASS=${REDIS_PASS}
+      - ROOT_DOMAIN=${ROOT_DOMAIN}
+      - DEFAULT_TARGET=${DEFAULT_TARGET}
+    labels:
+      traefik.enable: 'true'
+      traefik.http.routers.authelia.rule: ${DOMAIN}
+      traefik.http.routers.authelia.entrypoints: 'websecure'
+      traefik.http.routers.authelia.tls: 'true'
+      traefik.http.routers.authelia.tls.certresolver: 'certy'
+    networks:
+      - traefik-proxy
+    depends_on:
+      - redis
+
+networks:
+  traefik-proxy:
