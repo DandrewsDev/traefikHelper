@@ -24,7 +24,7 @@ func NewRedisStore(address, password string) (*RedisStore, error) {
 	}, nil
 }
 
-func (s *RedisStore) GetAllTraefikKeyValues() (map[string]map[string]string, error) {
+func (s *RedisStore) GetAllTraefikKeyValues(ctx context.Context) (map[string]map[string]string, error) {
 	iter := s.rdb.Scan(ctx, 0, "traefik*", 0).Iterator()
 	results := make(map[string]map[string]string)
 
@@ -54,7 +54,7 @@ func (s *RedisStore) GetAllTraefikKeyValues() (map[string]map[string]string, err
 	return results, nil
 }
 
-func (s *RedisStore) SaveTraefikConfig(routerName string, config map[string]string) error {
+func (s *RedisStore) SaveTraefikConfig(ctx context.Context, routerName string, config map[string]string) error {
 	// Start a pipeline
 	pipe := s.rdb.TxPipeline()
 
@@ -99,7 +99,7 @@ func (s *RedisStore) SaveTraefikConfig(routerName string, config map[string]stri
 	return err
 }
 
-func (s *RedisStore) DeleteTraefikConfig(routerName string) error {
+func (s *RedisStore) DeleteTraefikConfig(ctx context.Context, routerName string) error {
 	pipe := s.rdb.TxPipeline()
 
 	iter := s.rdb.Scan(ctx, 0, "traefik*", 0).Iterator()

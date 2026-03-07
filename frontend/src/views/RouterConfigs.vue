@@ -14,21 +14,7 @@ import {
   PlusIcon,
   TrashIcon
 } from '@heroicons/vue/24/outline'
-
-interface RouterConfig {
-  name: string
-  rule?: string
-  service?: string
-  entrypoints?: string
-  middlewares?: string
-  status?: string
-  rawConfig: Record<string, string>
-}
-
-interface SiteConfig {
-  domain: string
-  default_target?: string
-}
+import { apiClient, type RouterConfig, type SiteConfig } from '../api/client'
 
 
 type ModalMode = 'view' | 'edit' | 'create'
@@ -48,17 +34,9 @@ const selectedRouter = ref<RouterConfig | null>(null)
 const fetchRouters = async () => {
   loading.value = true
   try {
-    const response = await fetch('/api/routers')
-    if (!response.ok) {
-        if (response.status === 401) {
-             throw new Error('Unauthorized. Please login.')
-        }
-      throw new Error('Failed to fetch routers')
-    }
-    const data = await response.json()
-    const configs = data.configs || {}
+    const configs = await apiClient.getRouters()
     routers.value = Object.keys(configs).map(name => {
-      const raw = configs[name]
+      const raw = configs[name] || {}
       let rule = '-'
       let service = '-'
       let middlewares = '-'
@@ -96,15 +74,7 @@ const fetchRouters = async () => {
 
 const fetchConfig = async () => {
   try {
-    const response = await fetch('/api/config')
-    if (!response.ok) {
-        if (response.status === 401) {
-             throw new Error('Unauthorized. Please login.')
-        }
-      throw new Error('Failed to fetch config')
-    }
-    siteConfigData.value = await response.json();
-
+    siteConfigData.value = await apiClient.getConfig()
   } catch (err: any) {
     error.value = err.message
   } finally {
@@ -175,18 +145,7 @@ const handleCancelEdit = () => {
 
 const handleSave = async (payload: { name: string, config: Record<string, string> }) => {
     try {
-        const response = await fetch(`/api/routers/${payload.name}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ config: payload.config })
-        })
-
-        if (!response.ok) {
-            throw new Error('Failed to save configuration')
-        }
-
+        await apiClient.saveRouter(payload.name, payload.config)
         closeModal()
         fetchRouters() // Refresh list
     } catch (err: any) {
@@ -199,14 +158,7 @@ const handleDelete = async () => {
     if (!confirm(`Are you sure you want to delete router "${selectedRouter.value.name}"?`)) return
 
     try {
-        const response = await fetch(`/api/routers/${selectedRouter.value.name}`, {
-            method: 'DELETE'
-        })
-
-        if (!response.ok) {
-            throw new Error('Failed to delete router')
-        }
-
+        await apiClient.deleteRouter(selectedRouter.value.name)
         closeModal()
         fetchRouters()
     } catch (err: any) {

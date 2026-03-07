@@ -24,12 +24,12 @@ func TestGetAllTraefikKeyValues(t *testing.T) {
 		"traefik/http/routers/" + routerName + "/rule":    "Host(`test.example.com`)",
 		"traefik/http/routers/" + routerName + "/service": "test-container",
 	}
-	if err := s.SaveTraefikConfig(routerName, initialConfig); err != nil {
+	if err := s.SaveTraefikConfig(context.Background(), routerName, initialConfig); err != nil {
 		t.Fatalf("Failed to setup data: %v", err)
 	}
 
 	// Execute
-	results, err := s.GetAllTraefikKeyValues()
+	results, err := s.GetAllTraefikKeyValues(context.Background())
 	if err != nil {
 		t.Fatalf("GetAllTraefikKeyValues failed: %v", err)
 	}

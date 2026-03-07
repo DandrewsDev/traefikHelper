@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 	"traefikHelper2/internal/api"
 	"traefikHelper2/internal/auth"
 	"traefikHelper2/internal/helpers"
@@ -27,7 +28,35 @@ func main() {
 	dataStore, err := store.NewRedisStore(redisAddr, redisPass)
 	handler := api.NewHandler(dataStore)
 
-	router := gin.Default()
+	router := gin.New()
+	router.Use(gin.Recovery())
+
+	// Structured Logger Middleware
+	router.Use(func(c *gin.Context) {
+		start := time.Now()
+		path := c.Request.URL.Path
+		raw := c.Request.URL.RawQuery
+
+		c.Next()
+
+		latency := time.Since(start)
+		clientIP := c.ClientIP()
+		method := c.Request.Method
+		statusCode := c.Writer.Status()
+
+		if raw != "" {
+			path = path + "?" + raw
+		}
+
+		logging.Logger.Info("Request",
+			"status", statusCode,
+			"method", method,
+			"path", path,
+			"ip", clientIP,
+			"latency", latency,
+		)
+	})
+
 	router.GET("/ping", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"message": "pong",

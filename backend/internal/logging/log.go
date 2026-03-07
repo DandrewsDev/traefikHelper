@@ -1,24 +1,35 @@
 package logging
 
 import (
-	"fmt"
-	"log"
-	"runtime"
+	"log/slog"
+	"os"
 )
 
+var Logger *slog.Logger
+
+func init() {
+	opts := &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}
+	// Use JSON handler for structured logs
+	handler := slog.NewJSONHandler(os.Stdout, opts)
+	Logger = slog.New(handler)
+	slog.SetDefault(Logger)
+}
+
 func HandleError(errorType, message string, level int) {
-	_, file, no, ok := runtime.Caller(1)
-	var location string
-	if ok && level > 0 {
-		location = fmt.Sprintf("%s#%d", file, no)
-	}
+	// Map our custom level to slog levels if needed, or just log as Error
+	// Assuming level 6 is Critical/Fatal, but we'll log as Error with metadata
+	Logger.Error(message,
+		slog.String("type", errorType),
+		slog.Int("severity", level),
+	)
+
 	if level >= 6 {
-		log.Fatalf("%s - %s - %s", errorType, message, location)
+		os.Exit(1)
 	}
-	// Handle centralized logging, currently just prints to stdout.
-	fmt.Println(errorType, message, level, location)
 }
 
 func HandleMessage(message string) {
-	HandleError("info", message, 0)
+	Logger.Info(message)
 }
