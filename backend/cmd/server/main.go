@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 	"traefikHelper2/internal/api"
@@ -18,7 +20,8 @@ import (
 
 func main() {
 
-	if err := godotenv.Load(); err != nil {
+	// A .env file is optional: in Docker the variables come from compose.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logging.HandleError("config", fmt.Sprintf("Failed to load the env vars: %v", err), 1)
 	}
 

@@ -3,8 +3,10 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"time"
 	"traefikHelper2/internal/helpers"
 	"traefikHelper2/internal/logging"
 
@@ -20,12 +22,23 @@ type Authenticator struct {
 	oauth2.Config
 }
 
-// New instantiates the *Authenticator.
+// Discovery retry settings. After a host reboot the identity provider (or the proxy
+// in front of it) often starts after this service, so the first attempts can fail
+// with "connection refused".
+const (
+	discoveryTimeout    = 5 * time.Minute
+	discoveryFirstDelay = 2 * time.Second
+	discoveryMaxDelay   = 30 * time.Second
+)
+
+// New instantiates the *Authenticator, retrying OIDC discovery with backoff until
+// discoveryTimeout runs out.
 func New() (*Authenticator, error) {
-	provider, err := oidc.NewProvider(
-		context.Background(),
-		"https://"+os.Getenv("AUTH_DOMAIN"),
-	)
+	ctx, cancel := context.WithTimeout(context.Background(), discoveryTimeout)
+	defer cancel()
+
+	issuer := "https://" + os.Getenv("AUTH_DOMAIN")
+	provider, err := discoverProvider(ctx, issuer)
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +55,30 @@ func New() (*Authenticator, error) {
 		Provider: provider,
 		Config:   conf,
 	}, nil
+}
+
+func discoverProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
+	delay := discoveryFirstDelay
+	for attempt := 1; ; attempt++ {
+		provider, err := oidc.NewProvider(ctx, issuer)
+		if err == nil {
+			if attempt > 1 {
+				logging.Logger.Info("OIDC provider reachable", "issuer", issuer, "attempt", attempt)
+			}
+			return provider, nil
+		}
+
+		logging.Logger.Warn("OIDC provider not reachable yet, retrying",
+			"issuer", issuer, "attempt", attempt, "retry_in", delay.String(), "error", err.Error())
+
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("OIDC provider %s unreachable after %d attempts over %s: %w",
+				issuer, attempt, discoveryTimeout, err)
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, discoveryMaxDelay)
+	}
 }
 
 func (a *Authenticator) VerifyIDToken(ctx context.Context, token *oauth2.Token) (*oidc.IDToken, error) {

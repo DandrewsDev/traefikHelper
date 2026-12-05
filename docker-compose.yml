@@ -43,6 +43,7 @@ services:
       - redis
 
   backend:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
