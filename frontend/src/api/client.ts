@@ -1,55 +1,72 @@
-
-export interface RouterConfig {
-    name: string
-    rule?: string
-    service?: string
-    entrypoints?: string
-    middlewares?: string
-    status?: string
-    rawConfig: Record<string, string>
-}
+import type { RawConfig } from '@/lib/traefik'
 
 export interface SiteConfig {
-    domain: string
-    default_target?: string
+  domain: string
+  default_target?: string
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+
+  get unauthorized() {
+    return this.status === 401
+  }
 }
 
 class ApiClient {
-    private async request<T>(url: string, options: RequestInit = {}): Promise<T> {
-        const response = await fetch(url, options)
-        if (!response.ok) {
-            if (response.status === 401) {
-                throw new Error('Unauthorized. Please login.')
-            }
-            throw new Error(`Request failed: ${response.statusText}`)
-        }
-        return response.json()
+  private async request<T>(url: string, options: RequestInit = {}): Promise<T> {
+    let response: Response
+    try {
+      response = await fetch(url, options)
+    } catch {
+      throw new ApiError("Couldn't reach the server. Check that the backend is running.", 0)
     }
 
-    async getRouters(): Promise<Record<string, Record<string, string>>> {
-        const data = await this.request<{ configs: Record<string, Record<string, string>> }>('/api/routers')
-        return data.configs || {}
+    if (!response.ok) {
+      if (response.status === 401) {
+        throw new ApiError('Your session has expired. Sign in again to continue.', 401)
+      }
+      // The backend answers errors with {"error": "..."}.
+      let detail = ''
+      try {
+        detail = ((await response.json()) as { error?: string }).error ?? ''
+      } catch {
+        // Not JSON; fall back to the status text.
+      }
+      throw new ApiError(
+        detail || `The server answered ${response.status} ${response.statusText}.`.trim(),
+        response.status,
+      )
     }
+    return response.json() as Promise<T>
+  }
 
-    async getConfig(): Promise<SiteConfig> {
-        return this.request<SiteConfig>('/api/config')
-    }
+  async getConfigs(): Promise<Record<string, RawConfig>> {
+    const data = await this.request<{ configs: Record<string, RawConfig> | null }>('/api/routers')
+    return data.configs ?? {}
+  }
 
-    async saveRouter(name: string, config: Record<string, string>): Promise<void> {
-        await this.request(`/api/routers/${name}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ config })
-        })
-    }
+  async getSiteConfig(): Promise<SiteConfig> {
+    return this.request<SiteConfig>('/api/config')
+  }
 
-    async deleteRouter(name: string): Promise<void> {
-        await this.request(`/api/routers/${name}`, {
-            method: 'DELETE'
-        })
-    }
+  async saveConfig(name: string, config: RawConfig): Promise<void> {
+    await this.request(`/api/routers/${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config }),
+    })
+  }
+
+  async deleteConfig(name: string): Promise<void> {
+    await this.request(`/api/routers/${encodeURIComponent(name)}`, { method: 'DELETE' })
+  }
 }
 
 export const apiClient = new ApiClient()

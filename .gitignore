@@ -58,3 +58,6 @@ frontend/node_modules
 
 mongo_data
 e2e/node_modules
+# Claude Code personal files
+CLAUDE.local.md
+.claude/settings.local.json
