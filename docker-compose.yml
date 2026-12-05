@@ -11,7 +11,7 @@ services:
       - traefik-proxy
 
   traefik:
-    image: traefik:v3.6
+    image: traefik:v3.8
     container_name: traefik
     restart: unless-stopped
     ports:
@@ -19,6 +19,7 @@ services:
       - "443:443"
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro"
     command:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
@@ -29,13 +30,13 @@ services:
       - "--providers.redis.endpoints=redis:6379"
       - "--providers.redis.rootkey=traefik"
       - "--providers.redis.password=${REDIS_PASS}"
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
       - "--certificatesresolvers=certy"
       - "--certificatesresolvers.certy.acme.email=${CERT_EMAIL}"
       - "--certificatesresolvers.certy.acme.storage=acme.json"
-      - "--certificatesresolvers.certy.acme.tlsChallenge=true"
       - "--certificatesresolvers.certy.acme.httpChallenge.entryPoint=web"
       - "--experimental.plugins.traefik-oidc-auth.modulename=github.com/sevensolutions/traefik-oidc-auth"
-      - "--experimental.plugins.traefik-oidc-auth.version=v0.17.0"
+      - "--experimental.plugins.traefik-oidc-auth.version=v0.24.0"
     networks:
       - traefik-proxy
     depends_on:
