@@ -1,81 +1,63 @@
-import { describe, it, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import GenericConfigForm from '../GenericConfigForm.vue'
 
 describe('GenericConfigForm', () => {
-    it('renders correctly in create mode', () => {
-        const wrapper = mount(GenericConfigForm)
-        expect(wrapper.find('input[placeholder="my-config"]').exists()).toBe(true)
-        expect(wrapper.text()).toContain('Configuration Keys')
-        expect(wrapper.findAllComponents({ name: 'Input' }).length).toBeGreaterThan(0)
+  it('loads existing keys in edit mode', () => {
+    const wrapper = mount(GenericConfigForm, {
+      props: {
+        initialData: {
+          name: 'test-config',
+          rawConfig: {
+            'traefik/http/middlewares/test-config/foo': 'bar',
+            'traefik/http/middlewares/test-config/baz': 'qux',
+          },
+        },
+      },
     })
+    const keys = wrapper.findAll('input').filter((i) => i.element.value.startsWith('traefik/'))
+    expect(keys.length).toBe(2)
+    expect(wrapper.find('input[placeholder="my-middleware"]').exists()).toBe(false)
+  })
 
-    it('renders correctly with initial data', () => {
-        const initialData = {
-            name: 'test-config',
-            rawConfig: {
-                'traefik/http/middlewares/test-config/foo': 'bar',
-                'traefik/http/middlewares/test-config/baz': 'qux'
-            }
-        }
-        const wrapper = mount(GenericConfigForm, {
-            props: { initialData }
-        })
+  it('renames key prefixes with the name and submits', async () => {
+    const wrapper = mount(GenericConfigForm)
+    await wrapper.find('input[placeholder="my-middleware"]').setValue('auth')
+    expect(wrapper.vm.rows[0]?.key).toBe('traefik/http/middlewares/auth/')
 
-        const inputs = wrapper.findAll('input')
-        // Name input should have value
-        const nameInput = inputs.find(i => i.element.value === 'test-config')
-        expect(nameInput).toBeDefined()
+    wrapper.vm.rows[0]!.key = 'traefik/http/middlewares/auth/basicauth/users'
+    wrapper.vm.rows[0]!.value = 'me:hash'
+    await wrapper.find('form').trigger('submit')
 
-        // Config keys should be present
-        const keyInputs = inputs.filter(i => i.element.value.includes('traefik/'))
-        expect(keyInputs.length).toBe(2)
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
+      name: 'auth',
+      config: { 'traefik/http/middlewares/auth/basicauth/users': 'me:hash' },
     })
+  })
 
-    it('emits submit with correct payload', async () => {
-        const wrapper = mount(GenericConfigForm)
+  it('rejects keys that belong to another name', async () => {
+    const wrapper = mount(GenericConfigForm)
+    await wrapper.find('input[placeholder="my-middleware"]').setValue('auth')
+    wrapper.vm.rows[0]!.key = 'traefik/http/middlewares/other/headers/x'
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    expect(wrapper.text()).toContain('Keys must start with')
+  })
 
-        // Set name
-        const nameInput = wrapper.find('input[placeholder="my-config"]')
-        await nameInput.setValue('new-config')
-
-        // Set key/value
-        // We need to find the specific inputs.
-        // The component structure: Input(v-model="pair.key"), Input(v-model="pair.value")
-        // Let's assume the first empty pair is there.
-        const inputs = wrapper.findAll('input')
-        // The generic key/value inputs are the ones in the loop.
-        // They are after the name input.
-        // Let's rely on placeholders if possible, but Input component wraps the native input.
-        // Input component structure: label -> input.
-        // GenericConfigForm uses Input component.
-
-        // Let's try to set data directly if possible, or trigger inputs.
-        // wrapper.findAllComponents(Input)
-        // 0: Name, 1: Key, 2: Value
-
-        const inputComponents = wrapper.findAllComponents({ name: 'Input' })
-        expect(inputComponents.length).toBeGreaterThan(2)
-
-        if (inputComponents[1]) {
-            await inputComponents[1].vm.$emit('update:modelValue', 'foo')
-        }
-        if (inputComponents[2]) {
-            await inputComponents[2].vm.$emit('update:modelValue', 'bar')
-        }
-
-        await wrapper.find('form').trigger('submit')
-
-        const emitted = wrapper.emitted('submit')
-        expect(emitted).toBeTruthy()
-        if (emitted) {
-            // @ts-ignore
-          expect(emitted[0][0]).toEqual({
-                name: 'new-config',
-                config: {
-                    'foo': 'bar'
-                }
-            })
-        }
+  it('accepts keys written as text', async () => {
+    const wrapper = mount(GenericConfigForm)
+    await wrapper.find('input[placeholder="my-middleware"]').setValue('hdr')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Text')!
+      .trigger('click')
+    await wrapper
+      .find('textarea')
+      .setValue('traefik/http/middlewares/hdr/headers/customResponseHeaders/X-A = a=b\n\n')
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
+      name: 'hdr',
+      config: { 'traefik/http/middlewares/hdr/headers/customResponseHeaders/X-A': 'a=b' },
     })
+  })
 })
